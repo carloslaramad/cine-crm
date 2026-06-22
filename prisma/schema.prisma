@@ -1,0 +1,170 @@
+// Marquesina CRM — esquema de datos
+// Multi-tenant: cada fila de negocio pertenece a una Company (companyId).
+// Provider SQLite por defecto (cero configuración). Para producción cambia a postgresql.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id                     String   @id @default(cuid())
+  name                   String
+  slug                   String   @unique
+  plan                   String   @default("starter") // starter | pro | enterprise
+  taxId                  String?
+  address                String?
+  city                   String?
+  postalCode             String?
+  country                String?
+  countryCode            String?
+  phone                  String?
+  email                  String?
+  active                 Boolean  @default(true)
+  // Configuración SMTP de envío
+  emailUser              String?
+  emailPassword          String? // cifrado en producción
+  emailSender            String?
+  emailTls               Boolean  @default(true)
+  emailSsl               Boolean  @default(false)
+  locale                 String   @default("es")
+  // Tracking de marketing
+  adwordsConversionId    String?
+  adwordsConversionLabel String?
+  metaPixelCode          String?
+  // SMS
+  smsProvider            String?
+  smsUser                String?
+  smsPassword            String?
+  smsAccount             String?
+  createdAt              DateTime @default(now())
+
+  users       User[]
+  venues      Venue[]
+  subscribers Subscriber[]
+  segments    Segment[]
+  templates   Template[]
+  campaigns   Campaign[]
+}
+
+model User {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String
+  email       String    @unique
+  role        String    @default("admin") // admin | editor | analyst
+  lastLoginAt DateTime?
+}
+
+model Venue {
+  id        String       @id @default(cuid())
+  companyId String
+  company   Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  city      String?
+  address   String?
+  screens   Int          @default(0)
+  capacity  Int          @default(0)
+  status    String       @default("open") // open | refurb | closed
+  openYear  Int?
+  manager   String?
+
+  subscribers Subscriber[]
+}
+
+model Subscriber {
+  id            String    @id @default(cuid())
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  venueId       String?
+  venue         Venue?    @relation(fields: [venueId], references: [id])
+  name          String
+  email         String
+  status        String    @default("subscribed") // subscribed | unsubscribed | bounced
+  consent       Boolean   @default(true)
+  origin        String?
+  bounces       Int       @default(0)
+  subscribedAt  DateTime  @default(now())
+  lastContactAt DateTime?
+
+  segments   SubscriberSegment[]
+  deliveries EmailDelivery[]
+
+  @@unique([companyId, email])
+}
+
+model Segment {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  type      String  @default("manual") // manual | dynamic
+  rule      String? // JSON con la regla para segmentos dinámicos
+
+  subscribers SubscriberSegment[]
+  campaigns   Campaign[]
+}
+
+model SubscriberSegment {
+  subscriberId String
+  subscriber   Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  segmentId    String
+  segment      Segment    @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  addedAt      DateTime   @default(now())
+
+  @@id([subscriberId, segmentId])
+}
+
+model Template {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  category  String   @default("Promoción")
+  blocks    String   @default("[]") // JSON con el diseño de bloques del email
+  updatedAt DateTime @updatedAt @default(now())
+
+  campaigns Campaign[]
+}
+
+model Campaign {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  templateId  String?
+  template    Template? @relation(fields: [templateId], references: [id])
+  segmentId   String?
+  segment     Segment?  @relation(fields: [segmentId], references: [id])
+  name        String
+  subject     String?
+  sender      String?
+  status      String    @default("draft") // draft | scheduled | sending | sent
+  scheduledAt DateTime?
+  blocks      String    @default("[]") // JSON del diseño del email
+  recipients  Int       @default(0)
+  sent        Int       @default(0)
+  opens       Int       @default(0)
+  clicks      Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  deliveries EmailDelivery[]
+}
+
+model EmailDelivery {
+  id           String     @id @default(cuid())
+  campaignId   String
+  campaign     Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  subscriberId String
+  subscriber   Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  status       String     @default("sent") // sent | delivered | opened | clicked | bounced
+  openedAt     DateTime?
+  clickedAt    DateTime?
+  bounceType   String? // hard | soft
+
+  @@unique([campaignId, subscriberId])
+}
